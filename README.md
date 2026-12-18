@@ -28,18 +28,20 @@ Al elegir un resultado, el programa muestra:
 - **El camino** desde la ubicación hasta el libro, por ejemplo
   `NAS Funza › INPUT › AR10585 OK`.
 - **La ruta en este equipo.**
-- **La ruta de red** (`smb://servidor/recurso/…`) y **la de Windows**
-  (`\\servidor\recurso\…`). Solo aparecen si la ubicación está en un servidor.
+- **La ruta de red** (`smb://servidor/recurso/…`, para Ubuntu) y **la de
+  Windows** (`\\servidor\recurso\…`). Solo aparecen si la ubicación está en un
+  servidor; en Windows también se calculan para una unidad de red como `Z:`.
   Cada ruta tiene su botón **Copiar**.
-- **Botones para abrir** el libro o la carpeta donde está.
+- **Botones para abrir** el libro o la carpeta donde está, con el libro ya
+  seleccionado.
 - **Si sigue en esa ruta.** Un aviso indica si el libro todavía está ahí o si se
   movió después de indexar.
 
 ## Índice
 
 Recorrer una NAS completa tarda, así que el programa la recorre una vez y
-guarda un índice en `~/.local/share/buscador/indice.sqlite`. Después cada
-búsqueda es instantánea.
+guarda un índice en el equipo (`~/.local/share/buscador/` en Ubuntu,
+`%LOCALAPPDATA%\buscador\` en Windows). Después cada búsqueda es instantánea.
 
 - **Qué guarda.** Las carpetas y los archivos. Las imágenes no se guardan una
   por una: en cada carpeta solo se cuentan las TIFF y JPG.
@@ -51,7 +53,12 @@ búsqueda es instantánea.
 - **Detener.** Si lo detienes a mitad de camino, se sigue usando el índice
   anterior.
 
-## Instalación (Ubuntu)
+## Instalación
+
+Funciona en Ubuntu y en Windows 10/11. Es el mismo programa; solo cambia el
+instalador.
+
+### Ubuntu
 
 ```bash
 cd ~/Documentos
@@ -59,14 +66,34 @@ git clone https://github.com/kevinsoler313/BUSCADOR.git
 cd BUSCADOR && bash instalar.sh
 ```
 
-Queda "Buscador" en el menú y en el escritorio. Para actualizar, usa
-**Configuración › Buscar actualización**.
+Queda "Buscador" en el menú y en el escritorio.
+
+### Windows
+
+Abre **PowerShell** y pega:
+
+```powershell
+winget install -e --id Git.Git; $env:Path += ";$env:ProgramFiles\Git\cmd"
+cd $HOME\Documents; git clone https://github.com/kevinsoler313/BUSCADOR.git
+.\BUSCADOR\instalar.bat
+```
+
+El instalador pone Python si falta, crea el entorno `buscador_env` y deja
+"Buscador" en el escritorio y en el menú Inicio. Si ya tienes git, basta con
+las dos últimas líneas. Hay que descargarlo con `git clone` (no como ZIP) para
+que funcione Buscar actualización.
+
+### Actualizar
+
+En los dos sistemas: **Configuración › Buscar actualización**.
 
 ## Uso
 
 1. **Ubicaciones.** En **Configuración › Ubicaciones**, agrega la NAS o el
-   servidor. Si es una NAS, primero conéctala en **Archivos › Otras
-   ubicaciones** (`smb://servidor/recurso`) y después elige su carpeta. Ponle
+   servidor. Si es una NAS, primero conéctala: en Ubuntu, en **Archivos › Otras
+   ubicaciones** (`smb://servidor/recurso`); en Windows, escribiendo
+   `\\servidor\recurso` en la barra del Explorador o conectándola como unidad
+   de red (`Z:`). Después elige su carpeta. Ponle
    un nombre para reconocerla y deja que se indexe.
 2. **Buscar.** En **Buscar**, escribe el código del libro y pulsa
    **Buscar** o la tecla Enter.

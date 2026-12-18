@@ -15,7 +15,8 @@
 #                          "ps190_…" en vez de "ps19_…"
 #           · Rutas para llegar: la de este equipo, la de red (smb://) y la de
 #             Windows (\\servidor\recurso\…), si la ubicación está en un servidor.
-#           El índice vive en ~/.local/share/buscador/indice.sqlite (por equipo).
+#           Funciona en Ubuntu y en Windows. El índice vive en el equipo:
+#           ~/.local/share/buscador/indice.sqlite o %LOCALAPPDATA%\buscador\indice.sqlite.
 # USO:      python3 buscador.py --agregar "NAS" /ruta/a/la/nas
 #           python3 buscador.py --indexar            # todas las ubicaciones
 #           python3 buscador.py AR10585 [--parecidos]
@@ -33,7 +34,10 @@ from datetime import datetime
 from pathlib import Path
 
 PERFIL = os.environ.get("BUSCADOR_PERFIL", "")
-INDICE = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "buscador" / \
+WINDOWS = os.name == "nt"
+# Linux: ~/.local/share/buscador · Windows: %LOCALAPPDATA%\buscador
+_DATOS = os.environ.get("LOCALAPPDATA") if WINDOWS else os.environ.get("XDG_DATA_HOME")
+INDICE = Path(_DATOS or (Path.home() / ".local" / "share")) / "buscador" / \
     f"indice{('_' + PERFIL) if PERFIL else ''}.sqlite"
 
 EXT_IMAGEN = {".tif", ".tiff", ".jpg", ".jpeg", ".png", ".jp2", ".bmp"}
@@ -275,8 +279,41 @@ def _montajes_red():
     return sorted(salida, key=lambda m: -len(m[0]))
 
 
+def _unidad_de_red(letra):
+    """'Z:' → '\\\\servidor\\recurso' si es una unidad de red conectada en Windows; si no, None."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        largo = ctypes.c_ulong(len(buf))
+        if ctypes.windll.mpr.WNetGetConnectionW(letra, buf, ctypes.byref(largo)) == 0:
+            return buf.value
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
+def _rutas_windows(ruta):
+    """En Windows: una ruta \\\\servidor\\recurso\\… o de una unidad de red (Z:\\…)."""
+    rutas = {"local": ruta}
+    unc = None
+    if ruta.startswith("\\\\"):
+        unc = ruta
+    elif re.match(r"^[A-Za-z]:", ruta):
+        base = _unidad_de_red(ruta[:2].upper())
+        if base:
+            unc = base.rstrip("\\") + ruta[2:]
+    if unc:
+        partes = unc.lstrip("\\").split("\\")
+        if len(partes) >= 2:
+            rutas["windows"] = unc
+            rutas["red"] = "smb://" + "/".join(partes)
+    return rutas
+
+
 def rutas_de(ruta):
     """{'local', 'red' (smb://…), 'windows' (\\\\servidor\\recurso\\…)}; las dos últimas si se pueden saber."""
+    if WINDOWS:
+        return _rutas_windows(ruta)
     rutas = {"local": ruta}
     m = re.search(r"/gvfs/smb-share:([^/]+)(/.*)?$", ruta)
     servidor = recurso = resto = None
@@ -335,6 +372,11 @@ def main():
     p.add_argument("--indexar", nargs="?", const="*", metavar="NOMBRE", help="Actualiza el índice")
     p.add_argument("--ubicaciones", action="store_true", help="Lista las ubicaciones")
     a = p.parse_args()
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            flujo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     con = conectar()
     try:
         if a.agregar:

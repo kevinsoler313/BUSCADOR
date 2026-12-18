@@ -11,6 +11,7 @@
 
 import os
 import socket
+import subprocess
 import sys
 import threading
 from datetime import datetime
@@ -317,6 +318,22 @@ def hace(iso):
     if seg < 86400 * 2:
         return f"hace {seg / 3600:.0f} h"
     return f"hace {seg / 86400:.0f} días"
+
+
+def mostrar_en_carpeta(ruta):
+    """Abre la carpeta que contiene `ruta` con el libro ya seleccionado. False si no se pudo."""
+    try:
+        if BU.WINDOWS:
+            subprocess.Popen(f'explorer /select,"{ruta}"')
+            return True
+        uri = QUrl.fromLocalFile(str(ruta)).toString(QUrl.FullyEncoded)
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                            "--object-path", "/org/freedesktop/FileManager1",
+                            "--method", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""],
+                           capture_output=True, timeout=5)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def miles(n):
@@ -713,7 +730,7 @@ class Ventana(QMainWindow):
             self.tabla.setItem(fila, 3, QTableWidgetItem(d["ubicacion"]))
             padre = str(Path(d["ruta"]).parent)
             raiz = raices.get(d["ubicacion"], "")
-            relativa = padre[len(raiz):].lstrip("/") if raiz and padre.startswith(raiz) else padre
+            relativa = padre[len(raiz):].lstrip("/\\") if raiz and padre.startswith(raiz) else padre
             item = QTableWidgetItem(relativa or "(en la raíz de la ubicación)")
             item.setToolTip(padre)
             self.tabla.setItem(fila, 4, item)
@@ -751,6 +768,8 @@ class Ventana(QMainWindow):
         tipo_pill(self.llegar_existe, "Está ahí" if existe else "Ya no está en esa ruta", "ok" if existe else "error")
         self.aviso_llegar.setText("" if existe else "Se movió o se borró después de indexar: actualiza el índice.")
         rutas = BU.rutas_de(d["ruta"])
+        if rutas.get("windows") == rutas["local"]:
+            del rutas["windows"]     # en Windows la ruta de este equipo ya es la de Windows
         for clave, (etiqueta, campo, boton) in self.campo_ruta.items():
             valor = rutas.get(clave, "")
             campo.setText(valor)
@@ -767,7 +786,12 @@ class Ventana(QMainWindow):
         if not destino.exists():
             self.aviso_llegar.setText(f"No se puede abrir: {destino} no existe (¿NAS desconectada?).")
             return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(destino)))
+        if contenedora and mostrar_en_carpeta(ruta):
+            return
+        if BU.WINDOWS:
+            os.startfile(str(destino))
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(destino)))
 
     def _copiar(self, texto):
         if texto:
@@ -879,10 +903,12 @@ class Ventana(QMainWindow):
 
     def _seccion_ubicaciones(self):
         lay, fila = self._card("UBICACIONES", "Dónde buscar")
-        nota = QLabel("Agrega cada NAS, servidor o disco donde hay libros. Para una NAS: conéctala primero en "
-                      "Archivos › Otras ubicaciones (smb://servidor/recurso) y después elige aquí su carpeta. "
-                      "El índice se guarda en este equipo; actualízalo cuando haya libros nuevos o movidos.",
-                      objectName="sub")
+        como = ("escribe \\\\servidor\\recurso en la barra del Explorador de archivos (o conéctala como unidad "
+                "de red, p. ej. Z:)" if BU.WINDOWS else
+                "conéctala primero en Archivos › Otras ubicaciones (smb://servidor/recurso)")
+        nota = QLabel(f"Agrega cada NAS, servidor o disco donde hay libros. Para una NAS: {como} y después elige "
+                      "aquí su carpeta. El índice se guarda en este equipo; actualízalo cuando haya libros nuevos "
+                      "o movidos.", objectName="sub")
         nota.setWordWrap(True)
         lay.addWidget(nota)
         cab = QHBoxLayout()
@@ -1066,7 +1092,12 @@ class Ventana(QMainWindow):
         QMessageBox.information(self, "Actualizar",
                                 f"Se instaló la versión {ACT.version_local()}. El programa se reiniciará.")
         self.ajustes.sync()
-        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])
+        if BU.WINDOWS:
+            # En Windows execv no reemplaza el proceso: se abre uno nuevo y este se cierra
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve())], cwd=str(SCRIPT_DIR))
+            QApplication.quit()
+        else:
+            os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])
 
     # ── Tema claro / oscuro ────────────────────────────────────────────────
 

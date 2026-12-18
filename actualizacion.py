@@ -24,10 +24,12 @@ import psutil
 
 RAIZ = Path(__file__).resolve().parent
 ARCHIVO_VERSION = RAIZ / "VERSION"
-REINSTALAR_SI_CAMBIA = ("requirements.txt", "instalar_interfaz.sh")
+REINSTALAR_SI_CAMBIA = ("requirements.txt", "instalar_windows.ps1" if os.name == "nt" else "instalar_interfaz.sh")
 ETIQUETA = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 # Sin preguntas de usuario/contraseña: el repositorio es público
 ENTORNO_GIT = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+# En Windows, sin esto cada llamada a git abre una consola negra un instante
+SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 class ErrorActualizacion(Exception):
@@ -49,9 +51,9 @@ def _tupla(version):
 def _git(*args, timeout=60):
     try:
         r = subprocess.run(["git", "-C", str(RAIZ), *args], capture_output=True, text=True,
-                           timeout=timeout, env=ENTORNO_GIT)
+                           timeout=timeout, env=ENTORNO_GIT, creationflags=SIN_VENTANA)
     except FileNotFoundError:
-        raise ErrorActualizacion("git no está instalado (sudo apt install git).")
+        raise ErrorActualizacion("git no está instalado (Windows: winget install Git.Git · Ubuntu: sudo apt install git).")
     except subprocess.TimeoutExpired:
         raise ErrorActualizacion("GitHub no respondió a tiempo. Revisa la conexión a internet.")
     if r.returncode != 0:
@@ -119,9 +121,16 @@ def instalar(version, registro=print):
     if not any(a in cambiados for a in REINSTALAR_SI_CAMBIA):
         return False
     registro("Reinstalando librerías…")
-    r = subprocess.run(["bash", str(RAIZ / "instalar_interfaz.sh")], capture_output=True, text=True)
+    if os.name == "nt":
+        instalador = "instalar_windows.ps1"
+        orden = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RAIZ / instalador),
+                 "-SoloLibrerias"]
+    else:
+        instalador = "instalar_interfaz.sh"
+        orden = ["bash", str(RAIZ / instalador)]
+    r = subprocess.run(orden, capture_output=True, text=True, creationflags=SIN_VENTANA)
     if r.returncode != 0:
-        raise ErrorActualizacion("Se actualizó el código, pero falló instalar_interfaz.sh:\n"
+        raise ErrorActualizacion(f"Se actualizó el código, pero falló {instalador}:\n"
                                  + (r.stderr or r.stdout).strip()[-800:])
     return True
 
